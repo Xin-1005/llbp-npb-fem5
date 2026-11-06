@@ -1,0 +1,129 @@
+"""Synthetic fixtures only: these tests do not run NPB or gem5."""
+
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+from summarize_llbp_stats import collect_run
+from validate_npb_run import validate_elf, validate_run
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.run = Path(self.temp.name) / "cg.S.x" / "TSL64k"
+        self.run.mkdir(parents=True)
+        (self.run / "metadata.json").write_text(json.dumps({
+            "benchmark": "CG", "class": "S", "npb_version": "3.3.1",
+        }))
+        (self.run / "gem5.status").write_text("0\n")
+        self.write_exit()
+        self.output = (
+            " CG Benchmark Completed.\n Class = S\n"
+            " Verification = SUCCESSFUL\n Version = 3.3.1\n"
+        )
+        (self.run / "npb.stdout").write_text(self.output)
+        (self.run / "config.ini").write_text("[synthetic fixture]\n")
+        prefix = "board.processor.cores.core"
+        self.stats = "\n".join([
+            "---------- Begin Simulation Statistics ----------",
+            "simInsts 2000",
+            f"{prefix}.branchPred.mispredicted_0::DirectCond 10",
+            f"{prefix}.branchPred.mispredicted_0::Return 2",
+            f"{prefix}.branchPred.mispredicted_0::total 12",
+            f"{prefix}.branchPred.mispredictDueToPredictor_0::DirectCond 6",
+            f"{prefix}.branchPred.mispredictDueToPredictor_0::Return 2",
+            f"{prefix}.branchPred.mispredictDueToPredictor_0::total 8",
+            f"{prefix}.ipc 2",
+            f"{prefix}.cpi 0.5",
+            f"{prefix}.commitStats.thread_0.ipc 2",
+            f"{prefix}.commitStats.thread_0.cpi 0.5",
+            "---------- End Simulation Statistics   ----------",
+        ]) + "\n"
+        self.stats_path = self.run / "stats.txt"
+        self.stats_path.write_text(self.stats)
+
+    def write_exit(self, cause="exiting with last active thread context", code=0):
+        (self.run / "exit.json").write_text(json.dumps({"cause": cause, "code": code}))
+
+    def test_separate_metrics_without_double_counting(self):
+        row = collect_run(self.stats_path)
+        self.assertEqual(row["overall_branch_mpki"], 6)
+        self.assertEqual(row["predictor_attributed_mpki"], 4)
+        self.assertEqual(row["direct_cond_predictor_mpki"], 3)
+        self.assertEqual(row["ipc"], 2)
+        self.assertEqual(row["cpi"], 0.5)
+        self.assertNotIn("conditional_mispredictions", row)
+
+    def test_zero_misses_are_valid(self):
+        self.stats_path.write_text(self.stats.replace(" 10\n", " 0\n")
+                                   .replace(" 12\n", " 0\n").replace(" 8\n", " 0\n")
+                                   .replace(" 6\n", " 0\n").replace(" 2\n", " 0\n")
+                                   .replace(".ipc 0\n", ".ipc 2\n"))
+        self.assertEqual(collect_run(self.stats_path)["overall_branch_mpki"], 0)
+
+    def test_reject_failed_verification(self):
+        (self.run / "npb.stdout").write_text(self.output.replace("SUCCESSFUL", "UNSUCCESSFUL"))
+        with self.assertRaises(ValueError):
+            collect_run(self.stats_path)
+
+    def test_reject_wrong_identity_or_partial_output(self):
+        for text in (self.output.replace("CG Benchmark", "EP Benchmark"),
+                     self.output.replace("Class = S", "Class = A"),
+                     self.output.replace("3.3.1", "3.4.4"),
+                     "Verification = SUCCESSFUL\n"):
+            with self.subTest(text=text):
+                (self.run / "npb.stdout").write_text(text)
+                with self.assertRaises(ValueError):
+                    validate_run(self.run)
+
+    def test_reject_abnormal_exit(self):
+        for cause, code in (("simulate() limit reached", 0),
+                            ("exiting with last active thread context", 1)):
+            self.write_exit(cause, code)
+            with self.assertRaises(ValueError):
+                validate_run(self.run)
+
+    def test_reject_host_failure(self):
+        (self.run / "gem5.status").write_text("1\n")
+        with self.assertRaises(ValueError):
+            validate_run(self.run)
+
+    def test_reject_missing_exit_record(self):
+        (self.run / "exit.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            collect_run(self.stats_path)
+
+    def test_reject_incomplete_final_block(self):
+        self.stats_path.write_text(self.stats + "---------- Begin Simulation Statistics ----------\nsimInsts 100\n")
+        with self.assertRaises(ValueError):
+            collect_run(self.stats_path)
+
+    def test_reject_missing_direct_cond_counter(self):
+        self.stats_path.write_text("\n".join(
+            line for line in self.stats.splitlines()
+            if "mispredictDueToPredictor_0::DirectCond" not in line))
+        with self.assertRaises(ValueError):
+            collect_run(self.stats_path)
+
+    def test_elf_architecture(self):
+        binary = self.run / "fixture.elf"
+        header = bytearray(64)
+        header[:7] = b"\x7fELF\x02\x01\x01"
+        struct.pack_into("<HH", header, 16, 2, 62)
+        binary.write_bytes(header)
+        validate_elf(binary)
+        struct.pack_into("<H", header, 18, 183)  # AArch64
+        binary.write_bytes(header)
+        with self.assertRaises(ValueError):
+            validate_elf(binary)
+        binary.write_bytes(b"#!/bin/sh\n")
+        with self.assertRaises(ValueError):
+            validate_elf(binary)
+
+
+if __name__ == "__main__":
+    unittest.main()
