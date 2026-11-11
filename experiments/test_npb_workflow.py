@@ -65,6 +65,44 @@ class WorkflowTests(unittest.TestCase):
                                    .replace(".ipc 0\n", ".ipc 2\n"))
         self.assertEqual(collect_run(self.stats_path)["overall_branch_mpki"], 0)
 
+    def test_core_metrics_with_duplicate_commit_stats0_counters(self):
+        prefix = "board.processor.cores.core"
+        stats = self.stats.replace(f"{prefix}.ipc 2\n", f"{prefix}.ipc 2.907418\n")
+        stats = stats.replace(f"{prefix}.cpi 0.5\n", f"{prefix}.cpi 0.343948\n")
+        for ipc, cpi in ((2.907418, 0.343948), (1, 1)):
+            with self.subTest(commit_ipc=ipc, commit_cpi=cpi):
+                self.stats_path.write_text(stats.replace(
+                    "---------- End Simulation Statistics",
+                    f"{prefix}.commitStats0.ipc {ipc}\n"
+                    f"{prefix}.commitStats0.cpi {cpi}\n"
+                    "---------- End Simulation Statistics",
+                ))
+                row = collect_run(self.stats_path)
+                self.assertEqual(row["ipc"], 2.907418)
+                self.assertEqual(row["cpi"], 0.343948)
+
+    def test_reject_missing_core_metric_with_commit_counters_present(self):
+        prefix = "board.processor.cores.core"
+        for metric in ("ipc", "cpi"):
+            with self.subTest(metric=metric):
+                # Keep both thread naming formats; neither may replace the core.
+                stats = self.stats.replace(f"{prefix}.{metric} ",
+                                           f"{prefix}.commitStats0.{metric} ")
+                self.stats_path.write_text(stats)
+                with self.assertRaisesRegex(ValueError, f"one core\\.{metric}.*found 0"):
+                    collect_run(self.stats_path)
+
+    def test_reject_multiple_core_metrics(self):
+        for metric in ("ipc", "cpi"):
+            with self.subTest(metric=metric):
+                self.stats_path.write_text(self.stats.replace(
+                    "---------- End Simulation Statistics",
+                    f"other.processor.cores.core.{metric} 1\n"
+                    "---------- End Simulation Statistics",
+                ))
+                with self.assertRaisesRegex(ValueError, f"one core\\.{metric}.*found 2"):
+                    collect_run(self.stats_path)
+
     def test_reject_failed_verification(self):
         (self.run / "npb.stdout").write_text(self.output.replace("SUCCESSFUL", "UNSUCCESSFUL"))
         with self.assertRaises(ValueError):

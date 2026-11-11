@@ -96,8 +96,8 @@ def collect_run(stats_path: Path) -> dict[str, object]:
         stats, str(stats_path),
         "branchPred.mispredictDueToPredictor_0::DirectCond",
     )
-    ipc = one_stat(stats, str(stats_path), "ipc")
-    cpi = one_stat(stats, str(stats_path), "cpi")
+    ipc = one_stat(stats, str(stats_path), "core.ipc")
+    cpi = one_stat(stats, str(stats_path), "core.cpi")
 
     values = (instructions, branch_mispredictions, predictor_mispredictions,
               direct_cond_mispredictions, ipc, cpi)
