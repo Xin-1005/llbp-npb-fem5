@@ -5,7 +5,18 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 GEM5_DIR="${GEM5_DIR:-${PROJECT_DIR}/vendor/gem5}"
 LLBPX_DIR="${LLBPX_DIR:-${PROJECT_DIR}/vendor/LLBP-X}"
-GEM5_BIN="${GEM5_BIN:-${GEM5_DIR}/build/X86/gem5.opt}"
+GEM5_ISA="${GEM5_ISA:-x86}"
+config_isa=()
+case "${GEM5_ISA}" in
+    x86) cpu_isa=x86 ;;
+    riscv) cpu_isa=RV64; config_isa=(--isa riscv) ;;
+    *) printf 'Expected GEM5_ISA=x86 or GEM5_ISA=riscv\n' >&2; exit 2 ;;
+esac
+GEM5_BIN="${GEM5_BIN:-${GEM5_DIR}/build/${GEM5_ISA^^}/gem5.opt}"
+debug_args=()
+if [[ -n "${GEM5_DEBUG_FLAGS:-}" ]]; then
+    debug_args=(--debug-flags="${GEM5_DEBUG_FLAGS}")
+fi
 CONFIG="${CONFIG:-${SCRIPT_DIR}/llbp_npb_se.py}"
 OUT_ROOT="${OUT_ROOT:-${PROJECT_DIR}/results-npb}"
 
@@ -32,7 +43,7 @@ CONFIG="$(realpath -- "${CONFIG}")"
 [[ -f "${binary}" && -x "${binary}" && -x "${GEM5_BIN}" && -f "${CONFIG}" ]] || {
     printf 'Missing/non-executable workload, gem5, or configuration\n' >&2; exit 1;
 }
-python3 "${SCRIPT_DIR}/validate_npb_run.py" elf "${binary}"
+python3 "${SCRIPT_DIR}/validate_npb_run.py" elf "${binary}" --isa "${GEM5_ISA}"
 read -r -a predictors <<< "${PREDICTORS:-TSL64k}"
 declare -A seen=()
 for predictor in "${predictors[@]}"; do
@@ -60,7 +71,7 @@ for predictor in "${predictors[@]}"; do
         printf 'gem5_revision=%s\n' "$(git -C "${GEM5_DIR}" rev-parse HEAD 2>/dev/null || printf unknown)"
         printf 'llbpx_revision=%s\n' "$(git -C "${LLBPX_DIR}" rev-parse HEAD 2>/dev/null || printf unknown)"
         printf 'config_sha256=%s\n' "$(sha256sum -- "${CONFIG}" | awk '{print $1}')"
-        printf 'cpu=one x86 O3 core at 3GHz\nmemory=DualChannelDDR4_2400, 1GiB\n'
+        printf 'cpu=one %s O3 core at 3GHz\nmemory=DualChannelDDR4_2400, 1GiB\n' "${cpu_isa}"
         printf 'caches=L1I 32KiB; L1D 32KiB; private L2 1MiB\n'
         printf 'measurement=whole executable; default inputs; fresh empty working directory\n'
     } > "${run_dir}/manifest.txt"
@@ -69,7 +80,8 @@ for predictor in "${predictors[@]}"; do
     status=0
     (
         cd -- "${run_dir}/work"
-        "${GEM5_BIN}" --outdir="${run_dir}" "${CONFIG}" --binary "${binary}" --bp "${predictor}"
+        "${GEM5_BIN}" --outdir="${run_dir}" "${debug_args[@]}" "${CONFIG}" \
+            --binary "${binary}" --bp "${predictor}" "${config_isa[@]}"
     ) > "${run_dir}/gem5.stdout" 2> "${run_dir}/gem5.stderr" || status=$?
     printf '%s\n' "${status}" > "${run_dir}/gem5.status"
     python3 "${SCRIPT_DIR}/validate_npb_run.py" run "${run_dir}"

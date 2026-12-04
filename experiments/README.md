@@ -1,5 +1,7 @@
 # LLBP / LLBP-X / TAGE-SC-L: Linux NPB smoke test
 
+For the single-run RV64 smoke test, see [RISC-V on Ubuntu](RISCV.md).
+
 This workflow tests **one benchmark**, first with one predictor and then with
 all three. It does not launch the three-benchmark × three-predictor study.
 No benchmark results have been collected or reproduced by preparing these scripts.

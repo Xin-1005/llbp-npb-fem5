@@ -154,6 +154,13 @@ class WorkflowTests(unittest.TestCase):
         struct.pack_into("<HH", header, 16, 2, 62)
         binary.write_bytes(header)
         validate_elf(binary)
+        with self.assertRaisesRegex(ValueError, "RISC-V"):
+            validate_elf(binary, "riscv")
+        struct.pack_into("<HH", header, 16, 2, 243)
+        binary.write_bytes(header)
+        validate_elf(binary, "riscv")
+        with self.assertRaisesRegex(ValueError, "x86-64"):
+            validate_elf(binary)
         struct.pack_into("<H", header, 18, 183)  # AArch64
         binary.write_bytes(header)
         with self.assertRaises(ValueError):

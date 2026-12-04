@@ -8,14 +8,18 @@ import re
 import struct
 
 
-def validate_elf(path: Path) -> None:
+ELF_MACHINES = {"x86": (62, "x86-64"), "riscv": (243, "RISC-V")}
+
+
+def validate_elf(path: Path, isa: str = "x86") -> None:
     with path.open("rb") as source:
         header = source.read(64)
     if len(header) < 64 or header[:7] != b"\x7fELF\x02\x01\x01":
         raise ValueError(f"Expected a little-endian ELF64 binary: {path}")
     elf_type, machine = struct.unpack_from("<HH", header, 16)
-    if machine != 62 or elf_type not in (2, 3):
-        raise ValueError(f"Expected an x86-64 executable or PIE: {path}")
+    expected, label = ELF_MACHINES[isa]
+    if machine != expected or elf_type not in (2, 3):
+        raise ValueError(f"Expected {label} executable or PIE: {path}")
     # Architecture validation does not establish syscall/ISA compatibility.
 
 
@@ -50,9 +54,10 @@ def main() -> None:
     parser.add_argument("path", type=Path)
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--predictor")
+    parser.add_argument("--isa", choices=ELF_MACHINES, default="x86")
     args = parser.parse_args()
     if args.mode == "elf":
-        validate_elf(args.path)
+        validate_elf(args.path, args.isa)
     elif args.mode == "run":
         validate_run(args.path)
     else:

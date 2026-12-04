@@ -6,6 +6,12 @@ PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 VENDOR_DIR="${VENDOR_DIR:-${PROJECT_DIR}/vendor}"
 LLBPX_DIR="${LLBPX_DIR:-${VENDOR_DIR}/LLBP-X}"
 GEM5_DIR="${GEM5_DIR:-${VENDOR_DIR}/gem5}"
+GEM5_ISA="${GEM5_ISA:-x86}"
+case "${GEM5_ISA}" in
+    x86|riscv) ;;
+    *) printf 'Expected GEM5_ISA=x86 or GEM5_ISA=riscv\n' >&2; exit 2 ;;
+esac
+BUILD_TARGET="build/${GEM5_ISA^^}/gem5.opt"
 
 LLBPX_COMMIT="68e1caec1c3d490ab4b7244b5b44dd41468d70a5"
 GEM5_COMMIT="51759b538e1d1268acf3b3a09057be13b85a3c3e"
@@ -41,7 +47,7 @@ git -C "${GEM5_DIR}" apply "${LLBPX_DIR}/scripts/llbpx.patch"
 BUILD_JOBS="${BUILD_JOBS:-$(nproc)}"
 (
     cd "${GEM5_DIR}"
-    scons build/X86/gem5.opt --ignore-style -j "${BUILD_JOBS}"
+    scons "${BUILD_TARGET}" --ignore-style -j "${BUILD_JOBS}"
 )
 
-printf '\nBuilt %s/build/X86/gem5.opt\n' "${GEM5_DIR}"
+printf '\nBuilt %s/%s\n' "${GEM5_DIR}" "${BUILD_TARGET}"
