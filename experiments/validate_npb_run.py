@@ -31,15 +31,22 @@ def validate_run(directory: Path) -> dict:
     if exit_info["cause"] != "exiting with last active thread context" or exit_info["code"] != 0:
         raise ValueError(f"Unexpected simulated exit in {directory}: {exit_info}")
     output = (directory / "npb.stdout").read_text(errors="replace")
-    benchmark = re.escape(metadata["benchmark"].upper())
+    benchmark = metadata["benchmark"].upper()
+    # The C reporter omits the period that the Fortran reporter prints.
+    completion = rf"^[ \t]*{re.escape(benchmark)}[ \t]+Benchmark[ \t]+Completed\.?[ \t]*$"
+    flags = re.MULTILINE | re.IGNORECASE
+    if not re.search(completion, output, flags=flags):
+        raise ValueError(
+            f"Missing/mismatched NPB completion in {directory}: "
+            f"expected '{benchmark} Benchmark Completed' for the benchmark in metadata.json"
+        )
     checks = {
-        "completion": rf"^\s*{benchmark}\s+Benchmark Completed\.?\s*$",
         "verification": r"^\s*Verification\s*=\s*SUCCESSFUL\s*$",
         "class": rf"^\s*Class\s*=\s*{re.escape(metadata['class'])}\s*$",
         "version": rf"^\s*Version\s*=\s*{re.escape(metadata['npb_version'])}\s*$",
     }
     for label, pattern in checks.items():
-        if not re.search(pattern, output, flags=re.MULTILINE | re.IGNORECASE):
+        if not re.search(pattern, output, flags=flags):
             raise ValueError(f"Missing/mismatched NPB {label} in {directory}")
     if re.search(r"UNSUCCESSFUL|VERIFICATION\s+FAILED", output, re.IGNORECASE):
         raise ValueError(f"NPB reported failed verification in {directory}")

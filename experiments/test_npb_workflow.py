@@ -108,8 +108,23 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collect_run(self.stats_path)
 
+    def test_serial_c_completion_without_period(self):
+        (self.run / "metadata.json").write_text(json.dumps({
+            "benchmark": "IS", "class": "S", "npb_version": "3.3.1",
+        }))
+        for completion in (" IS Benchmark Completed", "\tIS  Benchmark\tCompleted  "):
+            with self.subTest(completion=completion):
+                (self.run / "npb.stdout").write_text(
+                    f"\n\n{completion}\n Class           =                        S\n"
+                    " Verification    =               SUCCESSFUL\n"
+                    " Version         =                    3.3.1\n"
+                )
+                self.assertEqual(collect_run(self.stats_path)["instructions"], 2000)
+
     def test_reject_wrong_identity_or_partial_output(self):
         for text in (self.output.replace("CG Benchmark", "EP Benchmark"),
+                     self.output.replace("Benchmark Completed.", "Benchmark\nCompleted."),
+                     self.output.replace("Benchmark Completed.", "Benchmark Completed. early"),
                      self.output.replace("Class = S", "Class = A"),
                      self.output.replace("3.3.1", "3.4.4"),
                      "Verification = SUCCESSFUL\n"):
