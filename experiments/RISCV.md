@@ -1,8 +1,8 @@
 # RISC-V NPB smoke test on Ubuntu
 
-Run one NPB 3.3.1 serial CG Class S executable with TSL64k on one
-RV64 O3 core in syscall emulation (SE) mode. The runner uses the existing
-board, memory, caches, predictor definitions, and result validation.
+Run one NPB executable with TSL64k on one RV64 O3 core in syscall emulation
+(SE) mode. The build example uses NPB 3.3.1 serial CG Class S. The runner
+uses the existing board, memory, caches, predictor definitions, and result validation.
 It defaults to x86-64 when no ISA is specified. For RV64GC, the predictor
 shifts PCs by one bit to preserve bit 1, which can vary with 16-bit
 compressed instructions.
@@ -120,6 +120,7 @@ if grep -qw INTERP cg-program-headers.txt; then
   printf 'Expected a static executable\n' >&2
   exit 1
 fi
+export NPB_BENCHMARK=CG NPB_CLASS=S NPB_VERSION=3.3.1
 export NPB_COMPILER="$(riscv64-linux-gnu-gfortran -dumpfullversion -dumpversion) (riscv64-linux-gnu-gfortran)"
 export NPB_FLAGS='Fortran -O2 -std=legacy -march=rv64gc -mabi=lp64d -fno-pie; C -O2 -march=rv64gc -mabi=lp64d -fno-pie; link -march=rv64gc -mabi=lp64d -static -no-pie; RAND=randdp'
 ```
@@ -131,16 +132,19 @@ cd "$PROJECT_DIR"
 export OUT_ROOT="$PROJECT_DIR/results-smoke-riscv"
 GEM5_DEBUG_FLAGS=SyscallAll \
   bash experiments/smoke_test_npb_riscv.sh "$NPB_BINARY"
-run="$OUT_ROOT/cg.S.x/TSL64k"
+run="$OUT_ROOT/$(basename -- "$NPB_BINARY")/TSL64k"
 cat "$run/gem5.status" "$run/exit.json"
 cat "$run/npb.stdout"
 cat "$OUT_ROOT/summary.csv"
 ```
 
-The wrapper fixes the target to RV64 and invokes only TSL64k. It accepts a
-run after gem5 returns zero, the simulated program exits with code zero
-and the expected cause, CG reports Class S and NPB 3.3.1 with
-`Verification = SUCCESSFUL`, and the required final statistics are present.
+The wrapper fixes the target to RV64 and invokes only TSL64k. Export
+`NPB_BENCHMARK`, `NPB_CLASS`, `NPB_VERSION`, `NPB_COMPILER`, and `NPB_FLAGS`
+for the executable you pass. For example, set `NPB_BENCHMARK=IS` and
+`NPB_CLASS=S` for `is.S.x`, with the version, compiler, and flags from its build.
+An accepted run has zero host and simulated exit codes, the expected simulated
+exit cause, matching NPB benchmark, class, and version, successful verification,
+and the required final statistics.
 Use a new `OUT_ROOT` on retry so failed runs retain their logs. Keep the build
 log, executable hash, and run directory as evidence before attempting a matrix.
 

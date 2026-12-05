@@ -1,8 +1,11 @@
 """Synthetic fixtures only: these tests do not run NPB or gem5."""
 
 import json
+import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 
@@ -120,6 +123,36 @@ class WorkflowTests(unittest.TestCase):
                     " Version         =                    3.3.1\n"
                 )
                 self.assertEqual(collect_run(self.stats_path)["instructions"], 2000)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash on POSIX")
+    def test_riscv_smoke_passes_through_metadata_and_selects_tsl64k(self):
+        directory = Path(self.temp.name)
+        wrapper = directory / "smoke_test_npb_riscv.sh"
+        shutil.copyfile(Path(__file__).with_name(wrapper.name), wrapper)
+        (directory / "run_npb_predictors.sh").write_text(
+            'set -eu\n'
+            'printf "%s\\n" "$GEM5_ISA" "$PREDICTORS" "$NPB_BENCHMARK" '
+            '"$NPB_CLASS" "$NPB_VERSION" "$NPB_COMPILER" "$NPB_FLAGS" "$@"\n'
+        )
+        for binary, benchmark, npb_class, version in (
+            ("is.S.x", "IS", "S", "3.3.1"),
+            ("bt.W.x", "BT", "W", "3.4.3"),
+        ):
+            with self.subTest(binary=binary):
+                env = {
+                    **os.environ, "PREDICTORS": "LLBP LLBPX",
+                    "NPB_BENCHMARK": benchmark, "NPB_CLASS": npb_class,
+                    "NPB_VERSION": version, "NPB_COMPILER": "fixture compiler",
+                    "NPB_FLAGS": "-O2 -static",
+                }
+                result = subprocess.run(
+                    ["bash", str(wrapper), binary], env=env, check=True,
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.stdout.splitlines(), [
+                    "riscv", "TSL64k", benchmark, npb_class, version,
+                    "fixture compiler", "-O2 -static", binary,
+                ])
 
     def test_reject_wrong_identity_or_partial_output(self):
         for text in (self.output.replace("CG Benchmark", "EP Benchmark"),
